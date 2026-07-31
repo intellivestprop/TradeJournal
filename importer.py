@@ -94,17 +94,36 @@ def parse_flex_xml(xml_text: str) -> list[dict]:
     """
     root = ET.fromstring(xml_text)
     fills = []
+    parent_by_child = {
+        child: parent
+        for parent in root.iter()
+        for child in parent
+    }
+
+    def inherited_attribute(element: ET.Element, name: str) -> str:
+        current = element
+        while current is not None:
+            value = current.get(name)
+            if value is not None:
+                return value
+            current = parent_by_child.get(current)
+        return ""
 
     # Try TradeConfirmation path first, then Order path
     for tag in ["TradeConfirmation", "Trade", "Order"]:
         elements = root.iter(tag)
         for el in elements:
             fill = {
-                "broker_account_id": el.get("accountId", ""),
-                "broker_account_name": el.get("acctAlias", ""),
+                "broker_account_id": inherited_attribute(el, "accountId"),
+                "broker_account_name": inherited_attribute(el, "acctAlias"),
                 "conid": el.get("conid") or el.get("conID") or el.get("contractID", ""),
                 "broker_execution_id": el.get("tradeID") or el.get("transactionID") or el.get("execID", ""),
-                "broker_order_id": el.get("orderID", ""),
+                "broker_order_id": (
+                    el.get("ibOrderID")
+                    or el.get("orderID")
+                    or el.get("brokerageOrderID")
+                    or ""
+                ),
                 "order_reference": (
                     el.get("orderReference")
                     or el.get("orderRef")
@@ -118,7 +137,8 @@ def parse_flex_xml(xml_text: str) -> list[dict]:
                 "quantity": abs(float(el.get("quantity", 0))),
                 "price": float(el.get("tradePrice") or el.get("price", 0)),
                 "execution_timestamp": _normalize_timestamp(
-                    el.get("tradeDate", ""), el.get("tradeTime") or el.get("orderTime", "")
+                    el.get("tradeDate", ""),
+                    el.get("dateTime") or el.get("tradeTime") or el.get("orderTime", ""),
                 ),
                 "commission": abs(float(el.get("commission") or el.get("ibCommission", 0))),
                 "fees": abs(float(el.get("brokerExecutionCharge") or el.get("otherFees", 0))),
